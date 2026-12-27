@@ -20,6 +20,7 @@ add_executable(pngshot
 
 target_link_libraries(pngshot
   taihen_stub
+  SceKernelModulemgr_stub
 )
 
 vita_create_self(pngshot.suprx pngshot CONFIG exports.yml UNSAFE)

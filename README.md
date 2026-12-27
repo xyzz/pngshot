@@ -14,7 +14,12 @@ Download from the [Releases section](https://github.com/xyzz/pngshot/releases).
 
 Copy `pngshot.suprx` to `ur0:tai` and add `ur0:tai/pngshot.suprx` below `*main` in `ur0:tai/config.txt`.
 
-Note that this was only tested with retail SceShell. If, for some reason, you have some weird modifications done to your SceShell, this plugin will probably crash your Vita.
+Supported firmwares:
+
+* Retail: 3.60 - 3.74
+* Testkit and devkit: 3.60 - 3.73
+
+The plugin does nothing on other firmwares, or if SceShell was modified in the places that it needs.
 
 ## Usage
 

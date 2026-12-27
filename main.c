@@ -1,3 +1,4 @@
+#include <psp2/kernel/modulemgr.h>
 #include <taihen.h>
 
 static tai_hook_ref_t watermark_hook, create_picture_hook;
@@ -92,42 +93,91 @@ static int create_picture(const picture_input_t *input, picture_output_t *output
 		IMAGE_MODE_RGBA8888, FILE_MODE, 0);
 }
 
-static void patch_shell(SceUID modid, uint32_t watermark, uint32_t create, uint32_t disabled, uint32_t path) {
-	static const uint16_t enabled = 0x3b;
-	static const char png_path[] = "ur0:temp/screenshot/capture.png";
+// Where things are in SceShell. Firmwares with the same code share a line.
+typedef struct {
+	uint32_t watermark;  // draws the watermark
+	uint32_t create;     // creates the picture file
+	uint32_t permission; // the branch for an app that disabled screenshots
+	uint32_t path;       // the path of the temporary picture
+} layout_t;
 
-	// disable watermark
-	taiHookFunctionOffset(&watermark_hook, modid, 0, watermark, 1, place_watermark_hook);
+static const layout_t layouts[] = {
+	// retail
+	{ 0x247e00, 0x365f46, 0x248840, 0x5148b8 }, // 3.60, 3.61
+	{ 0x247e9c, 0x365fe2, 0x2488dc, 0x514978 }, // 3.63
+	{ 0x247e9c, 0x36638a, 0x2488dc, 0x514df8 }, // 3.65, 3.67, 3.68
+	{ 0x247e9c, 0x36639a, 0x2488dc, 0x514e38 }, // 3.69 - 3.74
+	// testkit
+	{ 0x240234, 0x35c98e, 0x240c74, 0x508b18 }, // 3.60, 3.61
+	{ 0x2402d0, 0x35ca2a, 0x240d10, 0x508bd8 }, // 3.63
+	{ 0x2402d0, 0x35cdd2, 0x240d10, 0x509018 }, // 3.65, 3.67, 3.68
+	{ 0x2402d0, 0x35cde2, 0x240d10, 0x509098 }, // 3.72
+	// devkit
+	{ 0x23b8a8, 0x35809a, 0x23c2e8, 0x503868 }, // 3.60, 3.61
+	{ 0x23b944, 0x358136, 0x23c384, 0x503928 }, // 3.63
+	{ 0x23b944, 0x358506, 0x23c384, 0x503da8 }, // 3.65, 3.67, 3.68
+	{ 0x23b944, 0x358516, 0x23c384, 0x503e28 }, // 3.71 - 3.73
+	// internal "cex_for_tool"
+	{ 0x247f68, 0x3661a6, 0x2489a8, 0x514cc0 }, // 3.600.011
+	{ 0x248004, 0x3665d2, 0x248a44, 0x5151c0 }, // 3.650.000
+	{ 0x248004, 0x3665ee, 0x248a44, 0x5151c0 }, // 3.650.011
+};
 
-	// write screenshots as png
-	taiHookFunctionOffset(&create_picture_hook, modid, 0, create, 1, create_picture);
+static const char jpg_path[] = "ur0:temp/screenshot/capture.jpg";
+static const char png_path[] = "ur0:temp/screenshot/capture.png";
 
-	// change branch for 0x34560004 (screenshot disable) to 0x34560003 (screenshot enable)
-	taiInjectData(modid, 0, disabled, &enabled, sizeof(enabled));
+static int is_equal(const uint8_t *a, const uint8_t *b, uint32_t size) {
+	while (size--) {
+		if (*a++ != *b++)
+			return 0;
+	}
+	return 1;
+}
 
-	// change extension from jpg to png
-	taiInjectData(modid, 0, path, png_path, sizeof(png_path));
+// Compares the code and not the module's NID, so that a firmware that is not listed works
+// if it has the same code as one that is, and SceShell is left alone if it does not.
+static const layout_t *find_layout(const uint8_t *text, uint32_t size) {
+	// push.w {r4-r11, lr}; sub sp, #0xcc
+	static const uint8_t create_start[] = { 0x2d, 0xe9, 0xf0, 0x4f, 0xb3, 0xb0 };
+
+	for (unsigned i = 0; i < sizeof(layouts) / sizeof(layouts[0]); ++i) {
+		const layout_t *layout = &layouts[i];
+
+		if (layout->path + sizeof(jpg_path) <= size &&
+			is_equal(text + layout->path, (const uint8_t *)jpg_path, sizeof(jpg_path)) &&
+			is_equal(text + layout->create, create_start, sizeof(create_start)))
+			return layout;
+	}
+	return 0;
 }
 
 int module_start() {
+	static const uint16_t enabled = 0x3b;
+	SceKernelModuleInfo module;
+	const layout_t *layout;
 	tai_module_info_t info;
+
 	info.size = sizeof(info);
-	if (taiGetModuleInfo(TAI_MAIN_MODULE, &info) < 0)
+	if (taiGetModuleInfo("SceShell", &info) < 0)
+		return 0;
+	module.size = sizeof(module);
+	if (sceKernelGetModuleInfo(info.modid, &module) < 0)
+		return 0;
+	layout = find_layout(module.segments[0].vaddr, module.segments[0].memsz);
+	if (!layout)
 		return 0;
 
-	switch (info.module_nid) {
-	case 0x0552F692: // 3.60 retail
-		patch_shell(info.modid, 0x247e00, 0x365f46, 0x248840, 0x5148b8);
-		break;
-	case 0xEAB89D5C: // 3.60 testkit
-		patch_shell(info.modid, 0x240234, 0x35c98e, 0x240C74, 0x508B18);
-		break;
-	case 0x5549BF1F: // 3.65 retail
-	case 0x34B4D82E: // 3.67 retail
-	case 0x12DAC0F3: // 3.68 retail
-		patch_shell(info.modid, 0x247e9c, 0x36638a, 0x2488dc, 0x514df8);
-		break;
-	}
+	// disable watermark
+	taiHookFunctionOffset(&watermark_hook, info.modid, 0, layout->watermark, 1, place_watermark_hook);
+
+	// write screenshots as png
+	taiHookFunctionOffset(&create_picture_hook, info.modid, 0, layout->create, 1, create_picture);
+
+	// change branch for 0x34560004 (screenshot disable) to 0x34560003 (screenshot enable)
+	taiInjectData(info.modid, 0, layout->permission, &enabled, sizeof(enabled));
+
+	// change extension from jpg to png
+	taiInjectData(info.modid, 0, layout->path, png_path, sizeof(png_path));
 
 	return 0;
 }
