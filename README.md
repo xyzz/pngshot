@@ -22,4 +22,4 @@ Press PS button + Start to take a screenshot. You can access screenshots with th
 
 ## Additional notes
 
-To compile this plugin from source, you need a custom build of libpng (the one in vdpm will not work). Check out `libpng` directory for a working `VITABUILD`.
+Screenshots are written by the PNG encoder of the Vita's own ScePaf library, which SceShell already uses, so the plugin does not need libpng.

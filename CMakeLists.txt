@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 2.8)
+cmake_minimum_required(VERSION 3.5)
 
 if(NOT DEFINED CMAKE_TOOLCHAIN_FILE)
   if(DEFINED ENV{VITASDK})
@@ -11,7 +11,7 @@ endif()
 project(pngshot)
 include("${VITASDK}/share/vita.cmake" REQUIRED)
 
-set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wl,-q -Wall -O3 -nostdlib -std=c99 -fno-strict-aliasing")
+set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wl,-q -Wall -O2 -nostdlib -std=gnu11")
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fno-rtti -fno-exceptions")
 
 add_executable(pngshot
@@ -19,14 +19,7 @@ add_executable(pngshot
 )
 
 target_link_libraries(pngshot
-  png16
-  z
-  k
-  m
-  gcc
   taihen_stub
-  ScePaf_stub_weak
-  SceSysmem_stub
 )
 
 vita_create_self(pngshot.suprx pngshot CONFIG exports.yml UNSAFE)
